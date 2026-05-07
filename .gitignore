@@ -1,0 +1,11 @@
+# 출력 파일
+*.pdf
+*.xlsx
+
+# 가상환경
+.venv/
+
+# Python
+__pycache__/
+*.pyc
+.python-version
