@@ -5,6 +5,8 @@ Margin Analysis Report Generator (standalone script)
 실행: .venv\\Scripts\\python.exe generate_report.py
 """
 import datetime
+import os
+import platform
 import pandas as pd
 import openpyxl  # noqa: F401  (pd.ExcelWriter 의 openpyxl 엔진용)
 from fpdf import FPDF
@@ -13,16 +15,44 @@ from fpdf import FPDF
 # =============================================================================
 # 설정
 # =============================================================================
-START_DATE = '2026-05-01'
-END_DATE   = '2026-05-31'
+START_DATE = '2026-06-01'
+END_DATE   = '2026-06-30'
 
 SALES_FILE    = "6.2.1 Delivery Status(List Only).xlsx"
 PURCHASE_FILE = "9.2 Inventory_Ledger_For_Costing.xlsx"
 LOGO_FILE     = 'ASCENDO_Blue.png'
 EXCEL_OUT     = 'margin_raw_rev.xlsx'
 
-FONT_REG  = r"C:\Windows\Fonts\malgun.ttf"
-FONT_BOLD = r"C:\Windows\Fonts\malgunbd.ttf"
+def resolve_fonts() -> tuple[str, str]:
+    """실행 중인 OS에 맞는 한글 폰트(Regular, Bold) 경로를 반환.
+
+    - Windows : 맑은 고딕 (malgun.ttf / malgunbd.ttf)
+    - macOS   : Apple SD 산돌고딕 Neo (Bold 별도 파일이 없어 Regular로 대체)
+    - 기타/Linux : 나눔고딕이 설치돼 있으면 사용
+    Bold 파일이 없으면 Regular 경로로 대체합니다.
+    """
+    system = platform.system()
+    if system == "Windows":
+        reg  = r"C:\Windows\Fonts\malgun.ttf"
+        bold = r"C:\Windows\Fonts\malgunbd.ttf"
+    elif system == "Darwin":  # macOS
+        reg  = "/System/Library/Fonts/AppleSDGothicNeo.ttc"
+        bold = "/System/Library/Fonts/AppleSDGothicNeo.ttc"
+    else:  # Linux 등
+        reg  = "/usr/share/fonts/truetype/nanum/NanumGothic.ttf"
+        bold = "/usr/share/fonts/truetype/nanum/NanumGothicBold.ttf"
+
+    if not os.path.exists(reg):
+        raise FileNotFoundError(
+            f"한글 폰트를 찾을 수 없습니다: {reg}\n"
+            f"현재 OS({system})에 맞는 폰트 경로를 resolve_fonts()에서 수정하세요."
+        )
+    if not os.path.exists(bold):   # Bold 없으면 Regular로 대체
+        bold = reg
+    return reg, bold
+
+
+FONT_REG, FONT_BOLD = resolve_fonts()
 
 SALES_COL  = "Discounted Amount (IDR)"
 MARGIN_COL = "Margin(IDR)"
@@ -35,8 +65,22 @@ PCT_COLS = ["Margin(%)", "Sales Ratio(%)", "Margin Ratio(%)"]
 # =============================================================================
 # 데이터 로딩
 # =============================================================================
+def _pick_data_sheet(path: str) -> str:
+    """원본 데이터 시트명을 선택.
+
+    엑셀에 피벗/요약 시트(예: 'Sheet1')가 앞에 추가돼 있어도
+    실제 데이터 시트('6.2.1 ...')를 골라 읽도록 함. 없으면 첫 시트 사용.
+    """
+    names = pd.ExcelFile(path).sheet_names
+    for name in names:
+        if name.startswith("6.2.1"):
+            return name
+    return names[0]
+
+
 def load_sales(path: str, start: str, end: str) -> pd.DataFrame:
-    df = pd.read_excel(path, skiprows=6).drop("Unnamed: 0", axis=1)
+    df = pd.read_excel(path, sheet_name=_pick_data_sheet(path), skiprows=6)
+    df = df.drop("Unnamed: 0", axis=1, errors="ignore")
     mask = (df['Delivery Date.1'] >= start) & (df['Delivery Date.1'] <= end)
     return df.loc[mask]
 
